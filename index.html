@@ -29,6 +29,12 @@ details.key summary{padding:8px 12px;font-weight:600;font-size:14px;cursor:point
 #bar input{flex:1;min-width:0;padding:8px 10px;border:1px solid #b7c3d9;border-radius:8px;font-size:16px;font-weight:600}
 #bar button{padding:8px 12px;border-radius:8px;border:1px solid #b7c3d9;background:#eef3fb;font-size:14px;font-weight:600;color:#0b3d91;flex:none}
 #bar #go{background:#0b5ed7;color:#fff;border-color:#0b5ed7}
+#sug{position:fixed;left:8px;right:8px;z-index:3000;background:#fff;border:1px solid #9db7e6;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.25);overflow-y:auto;-webkit-overflow-scrolling:touch;display:none}
+#sug .it{display:flex;align-items:baseline;gap:8px;padding:11px 14px;border-bottom:1px solid #f0f2f6;font-size:14px}
+#sug .it b{font-size:16px;color:#0b3d91;flex:none}
+#sug .it span{color:#667085;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sug .it:active{background:#e8f0fe}
+#sug .hd{padding:6px 14px;font-size:12px;color:#667085;background:#f4f7fc;position:sticky;top:0}
 #ctrl{display:flex;gap:6px;align-items:center;padding:5px 10px;background:#fff;flex:none}
 #ctrl select{flex:1;min-width:0;padding:6px;border-radius:8px;border:1px solid #c5ccd8;font-size:13px;background:#fff}
 #ctrl button{padding:6px 10px;border-radius:8px;border:1px solid #b7c3d9;background:#eef3fb;font-size:13px;flex:none}
@@ -103,8 +109,7 @@ td.none{color:#d0d4dc}
   </details>
 
   <div id="bar">
-    <input id="rt" list="rlist" placeholder="輸入或選擇路線，例如 69A" autocomplete="off" autocapitalize="characters" enterkeyhint="search">
-    <datalist id="rlist"></datalist>
+    <input id="rt" placeholder="輸入或點選路線，例如 69A" autocomplete="off" autocapitalize="characters" enterkeyhint="search">
     <button id="clr" title="清除">✕</button>
     <button id="go">查詢</button>
   </div>
@@ -113,6 +118,7 @@ td.none{color:#d0d4dc}
     <button id="swap">⇄ 反向</button>
     <button id="refBtn" style="background:#0b5ed7;color:#fff;border-color:#0b5ed7">🔄 更新</button>
   </div>
+  <div id="sug"></div>
   <div id="status"><span id="msg">請先輸入金鑰</span><label><input type="checkbox" id="gps"> 精確GPS(+1次)</label></div>
 
   <section class="pane" id="top">
@@ -234,17 +240,44 @@ async function loadRouteList(){
       return rs.map(r=>({n:r.RouteName?.Zh_tw||'',a:r.DepartureStopNameZh||'',b:r.DestinationStopNameZh||''})).filter(r=>r.n);
     });
     S.routes.sort((x,y)=>x.n.localeCompare(y.n,'zh-Hant',{numeric:true}));
-    $('rlist').innerHTML=S.routes.map(r=>`<option value="${esc(r.n)}">${esc(r.a)}⇄${esc(r.b)}</option>`).join('');
     if(!S.name)setMsg('請輸入或選擇路線（共 '+S.routes.length+' 條）');
   }catch(e){setMsg('路線清單載入失敗，仍可直接輸入路線號碼：'+e.message,true)}
 }
 
 /* ---------- 路線查詢 ---------- */
-$('go').onclick=()=>{$('rt').blur();submit()};
-$('rt').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('rt').blur();submit()}});
-$('clr').onclick=()=>{$('rt').value='';$('rt').focus()};
-// 從選單選到項目時直接查詢
-$('rt').addEventListener('change',()=>{if(S.routes.some(r=>r.n===$('rt').value.trim()))submit()});
+/* 自製路線選單（Android 的 datalist 不穩定） */
+function hideSug(){$('sug').style.display='none'}
+function refreshSug(){
+  const box=$('sug');
+  if(!S.routes.length){
+    box.innerHTML='<div class="hd">路線清單載入中或尚未載入，請稍候，或直接輸入完整路線號碼後按「查詢」</div>';
+  }else{
+    const q=$('rt').value.trim().toUpperCase();
+    let ms=q?S.routes.filter(r=>r.n.toUpperCase().includes(q)||r.a.includes(q)||r.b.includes(q)):S.routes.slice();
+    if(q)ms.sort((a,b)=>(b.n.toUpperCase().startsWith(q)?1:0)-(a.n.toUpperCase().startsWith(q)?1:0));
+    const shown=ms.slice(0,120);
+    box.innerHTML=ms.length
+      ?`<div class="hd">${q?'符合「'+esc($('rt').value.trim())+'」的路線 '+ms.length+' 條':'全部路線 '+ms.length+' 條'}，點選即可查詢${ms.length>shown.length?'（僅列前 120 條，請再多輸入幾個字）':''}</div>`+
+        shown.map(r=>`<div class="it" data-n="${esc(r.n)}"><b>${esc(r.n)}</b><span>${esc(r.a)} ⇄ ${esc(r.b)}</span></div>`).join('')
+      :`<div class="hd">找不到符合的路線，可直接按「查詢」試試</div>`;
+  }
+  const top=$('bar').getBoundingClientRect().bottom+2;
+  box.style.top=top+'px';
+  box.style.maxHeight=Math.max(120,Math.min(window.innerHeight-top-8,420))+'px';
+  box.style.display='block';box.scrollTop=0;
+}
+$('rt').addEventListener('focus',refreshSug);
+$('rt').addEventListener('click',refreshSug);
+$('rt').addEventListener('input',refreshSug);
+$('sug').addEventListener('click',e=>{
+  const it=e.target.closest('.it');if(!it)return;
+  $('rt').value=it.dataset.n;hideSug();$('rt').blur();submit();
+});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#sug')&&e.target!==$('rt'))hideSug()});
+
+$('go').onclick=()=>{hideSug();$('rt').blur();submit()};
+$('rt').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();hideSug();$('rt').blur();submit()}});
+$('clr').onclick=()=>{$('rt').value='';$('rt').focus();refreshSug()};
 function submit(){
   const q=$('rt').value.trim();
   if(!q){setMsg('請輸入路線號碼',true);return}
@@ -257,7 +290,7 @@ function submit(){
     else{
       const ms=S.routes.filter(r=>r.n.toUpperCase().startsWith(up));
       if(ms.length===1)name=ms[0].n;
-      else if(ms.length>1){setMsg('符合多條路線：'+ms.slice(0,8).map(r=>r.n).join('、')+(ms.length>8?'…':'')+'，請點選輸入框選擇',true);return}
+      else if(ms.length>1){setMsg('符合 '+ms.length+' 條路線，請從下方清單點選',true);refreshSug();return}
       else{setMsg('清單中找不到「'+q+'」，仍嘗試直接查詢…')}
     }
   }
